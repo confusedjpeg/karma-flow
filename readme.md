@@ -28,7 +28,7 @@ The user supplies a MongoDB connection string; the server exposes **7 MCP tools*
 ## Getting started
 
 - Mongo: `mongodb://localhost:27017/karma-flow` (env: `KARMA_FLOW_MONGODB_URI`)
-- MCP server: TypeScript/Node, MCP SDK, Mongo driver
+- MCP server: Python (FastMCP, PyMongo)
 - Point your MCP-enabled agent at the server and start syncing projects.
 
 ## Status

@@ -102,7 +102,7 @@ The core loop:
 ```
 
 **Assumptions locked in** (flag if wrong):
-- MCP server language: **TypeScript / Node** (first-class MCP SDK support). Python is a viable fallback — decide before implementation.
+- MCP server language: **Python** (FastMCP / `mcp` Python SDK, PyMongo).
 - Sync trigger: **agent-invoked `sync_project` tool** (not a background watcher, not a separate CLI).
 - Backlog logging: **append-only per-session entries** per project.
 - Work log format: **defined fresh in this spec** (§8), rendered as one `work_log.html` per project.
@@ -481,7 +481,7 @@ If keyword iteration proves insufficient, add a `search_index` collection holdin
 
 Assumptions made where the user left decisions open; flag to change:
 
-1. **MCP server language = TypeScript/Node.** (Fallback: Python.)
+1. **MCP server language = Python** (FastMCP / `mcp` Python SDK, PyMongo, pydantic v2, pytest + pymongo-inmemory).
 2. **Sync is agent-invoked** via `sync_project`, not a watcher and not a CLI.
 3. **Backlog logging = append-only per-session entries**, one `session` entry per work session.
 4. **Work log format defined fresh in this spec** — one `work_log.html` per project with the 9 standard sections.
