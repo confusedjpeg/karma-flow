@@ -1,3 +1,5 @@
+import pytest
+
 from karma_flow.config import Config
 
 DEFAULT_URI = "mongodb://localhost:27017/karma-flow"
@@ -36,3 +38,17 @@ def test_invalid_uri_raises():
     except ValueError:
         return
     raise AssertionError("expected ValueError for invalid URI")
+
+
+def test_malformed_uri_raises_value_error():
+    with pytest.raises(ValueError):
+        Config("mongodb://user:p%wssword@host/db")
+
+
+def test_srv_uri_does_not_resolve_dns(monkeypatch):
+    def fail_dns(*args, **kwargs):
+        raise AssertionError("Config construction must not perform DNS resolution")
+
+    monkeypatch.setattr("pymongo.synchronous.uri_parser._SrvResolver", fail_dns)
+    c = Config("mongodb+srv://cluster.example.com/db?retryWrites=true")
+    assert c.mongodb_uri == "mongodb+srv://cluster.example.com/db?retryWrites=true"

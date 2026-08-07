@@ -22,7 +22,17 @@ class Config:
         parsed = urlparse(uri)
         if parsed.scheme not in SUPPORTED_SCHEMES or not parsed.hostname:
             raise ValueError(f"Invalid MongoDB URI scheme/host: {uri!r}")
-        parse_uri(uri, validate=True)
+        try:
+            if parsed.scheme == "mongodb+srv":
+                # pymongo's parse_uri performs a blocking DNS SRV lookup for
+                # mongodb+srv URIs regardless of the validate flag, so validate
+                # those offline instead of doing network I/O at construction.
+                if parsed.port is not None:
+                    raise ValueError("Port is not allowed with mongodb+srv")
+            else:
+                parse_uri(uri, validate=False)
+        except Exception as exc:
+            raise ValueError(f"Invalid MongoDB URI: {uri!r}: {exc}") from exc
         return uri
 
     @staticmethod
