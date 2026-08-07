@@ -52,17 +52,23 @@ ASSET_TYPE_BY_EXT = {
 
 def sync_assets(db, project_id: str, root: Path) -> list[dict]:
     asset_root = root / ASSET_DIR
-    existing = {a["sha256"] for a in db.assets.find({"projectId": project_id})}
+    existing = {
+        a["sha256"] for a in db.assets.find({"projectId": project_id}, {"sha256": 1})
+    }
     seen: set[str] = set()
     upserted: list[dict] = []
     if asset_root.is_dir():
         for path in asset_root.rglob("*"):
-            if not path.is_file():
+            try:
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(root).as_posix()
+                digest = _sha256(path)
+                size_bytes = path.stat().st_size
+                mime, _ = mimetypes.guess_type(path.name)
+            except OSError:
                 continue
-            rel = path.relative_to(root).as_posix()
-            digest = _sha256(path)
             seen.add(digest)
-            mime, _ = mimetypes.guess_type(path.name)
             asset = {
                 "assetId": f"{project_id}-{digest[:8]}",
                 "projectId": project_id,
@@ -70,12 +76,13 @@ def sync_assets(db, project_id: str, root: Path) -> list[dict]:
                 "relPath": rel,
                 "type": ASSET_TYPE_BY_EXT.get(path.suffix.lower(), "other"),
                 "mime": mime or "application/octet-stream",
-                "sizeBytes": path.stat().st_size,
+                "sizeBytes": size_bytes,
                 "sha256": digest,
-                "importedAt": utcnow(),
             }
             db.assets.update_one(
-                {"projectId": project_id, "sha256": digest}, {"$set": asset}, upsert=True
+                {"projectId": project_id, "sha256": digest},
+                {"$set": asset, "$setOnInsert": {"importedAt": utcnow()}},
+                upsert=True,
             )
             upserted.append(asset)
     stale = existing - seen
