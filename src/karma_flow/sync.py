@@ -60,6 +60,22 @@ def _read_small(path: Path) -> str:
     return data[:MAX_READ_BYTES].decode("utf-8", errors="replace")
 
 
+def detect_project_type(files: list[dict], config_files: list[dict]) -> str | None:
+    names = {c["path"].split("/")[-1] for c in config_files}
+    names |= {f["path"].split("/")[-1] for f in files}
+    if "package.json" in names or any(
+        n in names for n in ("next.config.js", "next.config.ts", "vite.config.js", "vite.config.ts")
+    ):
+        return "web-app"
+    has_py = any(n in names for n in ("pyproject.toml", "requirements.txt", "Pipfile", "setup.py"))
+    has_nb = any(f["path"].endswith(".ipynb") for f in files)
+    if has_py:
+        return "data-science" if has_nb else "cli"
+    if any(n in names for n in ("Cargo.toml", "go.mod", "Makefile")):
+        return "cli"
+    return None
+
+
 def scan_tree(root: Path) -> CodeIndex:
     root = root.resolve()
     if not root.is_dir():

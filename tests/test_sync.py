@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, scan_tree
+from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, detect_project_type, scan_tree
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -66,3 +66,25 @@ def test_scan_tree_reports_truncation(tmp_path):
     idx = scan_tree(tmp_path)
     assert idx.truncated is True
     assert len(idx.files) == MAX_FILES
+
+
+def test_detect_project_type_web_app():
+    idx = scan_tree(FIXTURES / "web-app")
+    assert detect_project_type(idx.files, idx.configFiles) == "web-app"
+
+
+def test_detect_project_type_cli():
+    idx = scan_tree(FIXTURES / "cli-tool")
+    assert detect_project_type(idx.files, idx.configFiles) == "cli"
+
+
+def test_detect_project_type_data_science():
+    idx = scan_tree(FIXTURES / "data-science")
+    assert detect_project_type(idx.files, idx.configFiles) == "data-science"
+
+
+def test_detect_project_type_unknown():
+    idx = scan_tree(FIXTURES / "cli-tool")
+    idx.files = []
+    idx.configFiles = []
+    assert detect_project_type(idx.files, idx.configFiles) is None
