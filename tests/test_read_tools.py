@@ -74,3 +74,42 @@ async def test_read_project_index_unknown_project(db):
         assert getattr(exc, "code", None) == "not_found"
         return
     raise AssertionError("expected NotFoundError")
+
+
+def _seed_wl(db, pid="billing-service"):
+    db.worklogs.insert_one(Worklog(projectId=pid, sections=[
+        WorklogSection(sectionId="solution", heading="Solution", content="uses jwt",
+                       subSections=[
+                           WorklogSection(sectionId="implementation", heading="Impl",
+                                          content="jwt rotation")]),
+        WorklogSection(sectionId="setup", heading="Setup", content="pip install"),
+    ]).model_dump())
+
+
+async def test_read_worklog_full(db):
+    _seed_wl(db)
+    doc = await tools.read_worklog(db, "billing-service")
+    assert doc["title"] == "work_log.html"
+    assert [s["sectionId"] for s in doc["sections"]] == ["solution", "setup"]
+
+
+async def test_read_worklog_by_section(db):
+    _seed_wl(db)
+    sec = await tools.read_worklog(db, "billing-service", section_id="setup")
+    assert sec["content"] == "pip install"
+
+
+async def test_read_worklog_by_subsection_path(db):
+    _seed_wl(db)
+    sec = await tools.read_worklog(db, "billing-service", section_id="solution",
+                                   subsection_path="implementation")
+    assert sec["content"] == "jwt rotation"
+
+
+async def test_read_worklog_unknown_project(db):
+    try:
+        await tools.read_worklog(db, "nope")
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "not_found"
+        return
+    raise AssertionError("expected NotFoundError")

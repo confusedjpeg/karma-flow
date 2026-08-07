@@ -3,6 +3,7 @@ from __future__ import annotations
 from pymongo.database import Database
 
 from .errors import NotFoundError
+from .index import find_section, section_dict
 from .models import Worklog
 
 
@@ -78,3 +79,27 @@ async def read_project_index(db: Database, project_id: str) -> dict:
         "assets": assets,
         "code": code_summary,
     }
+
+
+async def read_worklog(
+    db: Database,
+    project_id: str,
+    section_id: str | None = None,
+    subsection_path: str | None = None,
+) -> dict:
+    doc = db.worklogs.find_one({"projectId": project_id})
+    if doc is None:
+        raise NotFoundError(f"No work log for project: {project_id}")
+    wl = Worklog(**doc)
+    if section_id is None:
+        return {
+            "projectId": project_id,
+            "title": wl.title,
+            "updatedAt": _iso(wl.updatedAt),
+            "sections": [section_dict(s) for s in wl.sections],
+        }
+    ids = [section_id]
+    if subsection_path:
+        ids += [part for part in subsection_path.split("/") if part]
+    section = find_section(wl, ids)
+    return section_dict(section)
