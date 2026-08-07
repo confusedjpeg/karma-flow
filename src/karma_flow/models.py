@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_SECTION_DEPTH = 5
 
@@ -13,6 +13,7 @@ def utcnow() -> datetime:
 
 
 class WorklogSection(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
     sectionId: str
     heading: str
     contentType: Literal["markdown", "html", "text"] = "markdown"

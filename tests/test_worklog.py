@@ -60,3 +60,29 @@ async def test_update_worklog_creates_missing_log(db):
                                         {"sectionId": "setup", "heading": "Setup"})
     assert result["ok"]
     assert db.worklogs.count_documents({"projectId": "p1"}) == 1
+
+
+async def test_update_section_rejects_invalid_content_type(db):
+    _seed_wl(db)
+    try:
+        await tools.update_worklog(db, "p1", "update_section", {"sectionId": "solution"},
+                                   {"contentType": "docx"})
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+    else:
+        raise AssertionError("expected InvalidInputError")
+    # doc must still be readable and unchanged
+    doc = await tools.read_worklog(db, "p1")
+    assert doc["sections"][0]["contentType"] == "markdown"
+
+
+async def test_append_duplicate_section_rejected(db):
+    _seed_wl(db)
+    try:
+        await tools.update_worklog(db, "p1", "append_section", None,
+                                   {"sectionId": "solution", "heading": "dup"})
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+    else:
+        raise AssertionError("expected InvalidInputError")
+    assert len(db.worklogs.find_one({"projectId": "p1"})["sections"]) == 1
