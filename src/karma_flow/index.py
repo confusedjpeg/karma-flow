@@ -35,10 +35,16 @@ def remove_section(worklog: Worklog, ids: list[str]) -> None:
     if not ids:
         raise NotFoundError("Empty section path")
     if len(ids) == 1:
+        before = len(worklog.sections)
         worklog.sections = [s for s in worklog.sections if s.sectionId != ids[0]]
+        if len(worklog.sections) == before:
+            raise NotFoundError(f"Section not found: {'/'.join(ids)}")
         return
     parent = find_section(worklog, ids[:-1])
+    before = len(parent.subSections)
     parent.subSections = [s for s in parent.subSections if s.sectionId != ids[-1]]
+    if len(parent.subSections) == before:
+        raise NotFoundError(f"Section not found: {'/'.join(ids)}")
 
 
 def section_dict(section: WorklogSection) -> dict:

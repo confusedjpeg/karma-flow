@@ -44,6 +44,19 @@ def test_remove_section_nested():
     assert wl.sections[0].subSections == []
 
 
+def test_remove_section_missing_raises_not_found():
+    wl = make_worklog()
+    with pytest.raises(NotFoundError):
+        remove_section(wl, ["nope"])
+
+
+def test_remove_section_nested_missing_raises_not_found():
+    wl = make_worklog()
+    with pytest.raises(NotFoundError):
+        remove_section(wl, ["solution", "nope"])
+    assert len(wl.sections) == 2
+
+
 def test_section_dict_shape():
     wl = make_worklog()
     d = section_dict(wl.sections[0])
