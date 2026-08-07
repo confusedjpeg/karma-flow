@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from karma_flow.sync import scan_tree
+from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, scan_tree
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -41,3 +41,28 @@ def test_scan_tree_rejects_missing_dir(tmp_path):
 def test_scan_tree_records_directories():
     idx = scan_tree(FIXTURES / "web-app")
     assert {"path": "src", "depth": 1} in idx.directories
+
+
+def test_scan_tree_nested_docs_are_docs():
+    idx = scan_tree(FIXTURES / "data-science")
+    assert any(d["path"] == "docs/api/guide.md" for d in idx.docs)
+    assert not any(f["path"] == "docs/api/guide.md" for f in idx.files)
+
+
+def test_scan_tree_skips_large_unknown_binaries(tmp_path):
+    big = tmp_path / "huge.bin"
+    big.write_bytes(b"x" * (MAX_READ_BYTES + 1000))
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("print('hi')")
+    idx = scan_tree(tmp_path)
+    paths = [f["path"] for f in idx.files]
+    assert "huge.bin" not in paths
+    assert "src/a.py" in paths
+
+
+def test_scan_tree_reports_truncation(tmp_path):
+    for i in range(MAX_FILES + 5):
+        (tmp_path / f"f{i:05d}.txt").write_text("x")
+    idx = scan_tree(tmp_path)
+    assert idx.truncated is True
+    assert len(idx.files) == MAX_FILES

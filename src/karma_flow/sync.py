@@ -53,7 +53,8 @@ def _sha256(path: Path) -> str:
 
 def _read_small(path: Path) -> str:
     try:
-        data = path.read_bytes()
+        with open(path, "rb") as fh:
+            data = fh.read(MAX_READ_BYTES + 1)
     except OSError:
         return ""
     return data[:MAX_READ_BYTES].decode("utf-8", errors="replace")
@@ -68,6 +69,7 @@ def scan_tree(root: Path) -> CodeIndex:
     config_files: list[dict] = []
     docs: list[dict] = []
     seen = 0
+    truncated = False
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS)
         rel_dir = Path(dirpath).relative_to(root)
@@ -75,6 +77,8 @@ def scan_tree(root: Path) -> CodeIndex:
             directories.append({"path": (rel_dir / d).as_posix(), "depth": len(rel_dir.parts) + 1})
         for name in sorted(filenames):
             if seen >= MAX_FILES:
+                truncated = True
+                dirnames[:] = []
                 break
             full = Path(dirpath, name)
             rel = full.relative_to(root).as_posix()
@@ -83,9 +87,10 @@ def scan_tree(root: Path) -> CodeIndex:
             if name in CONFIG_FILES:
                 config_files.append({"path": rel, "content": _read_small(full)})
                 continue
-            rel_parent = rel_dir.as_posix()
+            rel_parent_parts = rel_dir.parts
             is_doc = name in DOC_FILES or (
-                rel_parent in DOC_DIRS and full.suffix.lower() in {".md", ".rst", ".txt"}
+                any(part in DOC_DIRS for part in rel_parent_parts)
+                and full.suffix.lower() in {".md", ".rst", ".txt"}
             )
             if is_doc:
                 docs.append({"path": rel, "excerpt": _read_small(full)[:2000]})
@@ -94,14 +99,23 @@ def scan_tree(root: Path) -> CodeIndex:
                 stat = full.stat()
             except OSError:
                 continue
+            lang = LANG_BY_EXT.get(full.suffix.lower())
+            if lang is None and stat.st_size > MAX_READ_BYTES:
+                continue
+            try:
+                sha = _sha256(full)
+            except OSError:
+                continue
             files.append({
                 "path": rel,
-                "language": LANG_BY_EXT.get(full.suffix.lower()),
+                "language": lang,
                 "sizeBytes": stat.st_size,
                 "lastModified": datetime.fromtimestamp(stat.st_mtime, tz=UTC),
-                "sha256": _sha256(full),
+                "sha256": sha,
             })
             seen += 1
+        if truncated:
+            break
     return CodeIndex(
         projectId="placeholder",
         rootPath=str(root),
@@ -109,4 +123,5 @@ def scan_tree(root: Path) -> CodeIndex:
         directories=directories,
         configFiles=config_files,
         docs=docs,
+        truncated=truncated,
     )

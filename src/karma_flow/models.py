@@ -71,6 +71,7 @@ class CodeIndex(BaseModel):
     directories: list[dict] = Field(default_factory=list)
     configFiles: list[dict] = Field(default_factory=list)
     docs: list[dict] = Field(default_factory=list)
+    truncated: bool = False
 
 
 class Project(BaseModel):
