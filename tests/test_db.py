@@ -1,6 +1,6 @@
 import pytest
 
-from karma_flow.db import bootstrap, connect
+from karma_flow.db import _redact_uri, bootstrap, connect
 
 
 def test_ensure_indexes_creates_unique_and_text(db):
@@ -30,3 +30,21 @@ def test_connect_fails_fast_on_unreachable():
 
     with pytest.raises(ConnectionError):
         connect(Config("mongodb://127.0.0.1:1/nope"))
+
+
+def test_redact_uri_masks_credentials():
+    redacted = _redact_uri("mongodb://user:pass@host:27017/db")
+    assert "*****" in redacted
+    assert "pass" not in redacted
+
+
+def test_redact_uri_preserves_query():
+    redacted = _redact_uri("mongodb://user:pass@host:27017/db?retryWrites=true")
+    assert "*****" in redacted
+    assert "pass" not in redacted
+    assert "retryWrites=true" in redacted
+    assert "host:27017/db" in redacted
+
+
+def test_redact_uri_no_credentials_unchanged():
+    assert _redact_uri("mongodb://localhost:27017/karma-flow") == "mongodb://localhost:27017/karma-flow"

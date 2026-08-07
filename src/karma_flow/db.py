@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from urllib.parse import urlparse, urlunparse
+
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -17,14 +19,26 @@ TEXT_INDEXES = {
 }
 
 
+def _redact_uri(uri: str) -> str:
+    parsed = urlparse(uri)
+    if "@" not in parsed.netloc:
+        return uri
+    _, _, host = parsed.netloc.rpartition("@")
+    redacted_netloc = f"{host}" if not parsed.username else f"user:*****@{host}"
+    return urlunparse(parsed._replace(netloc=redacted_netloc))
+
+
 def connect(config: Config) -> MongoClient:
+    client = None
     try:
         client = MongoClient(config.mongodb_uri, serverSelectionTimeoutMS=3000)
         client.admin.command("ping")
         return client
     except PyMongoError as exc:
+        if client is not None:
+            client.close()
         raise ConnectionError(
-            f"Cannot connect to MongoDB at {config.mongodb_uri}: {exc}"
+            f"Cannot connect to MongoDB at {_redact_uri(config.mongodb_uri)}: {exc}"
         ) from exc
 
 
