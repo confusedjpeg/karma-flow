@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .errors import InvalidInputError
-from .models import CodeIndex
+from .models import CodeIndex, utcnow
 
 EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "build", "dist", "out", "venv",
@@ -41,6 +42,46 @@ DOC_FILES = {
     "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md",
 }
 DOC_DIRS = {"docs", "doc"}
+
+ASSET_DIR = "worklog/assets"
+ASSET_TYPE_BY_EXT = {
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image",
+    ".svg": "image", ".webp": "image", ".pdf": "pdf",
+}
+
+
+def sync_assets(db, project_id: str, root: Path) -> list[dict]:
+    asset_root = root / ASSET_DIR
+    existing = {a["sha256"] for a in db.assets.find({"projectId": project_id})}
+    seen: set[str] = set()
+    upserted: list[dict] = []
+    if asset_root.is_dir():
+        for path in asset_root.rglob("*"):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            digest = _sha256(path)
+            seen.add(digest)
+            mime, _ = mimetypes.guess_type(path.name)
+            asset = {
+                "assetId": f"{project_id}-{digest[:8]}",
+                "projectId": project_id,
+                "name": path.name,
+                "relPath": rel,
+                "type": ASSET_TYPE_BY_EXT.get(path.suffix.lower(), "other"),
+                "mime": mime or "application/octet-stream",
+                "sizeBytes": path.stat().st_size,
+                "sha256": digest,
+                "importedAt": utcnow(),
+            }
+            db.assets.update_one(
+                {"projectId": project_id, "sha256": digest}, {"$set": asset}, upsert=True
+            )
+            upserted.append(asset)
+    stale = existing - seen
+    if stale:
+        db.assets.delete_many({"projectId": project_id, "sha256": {"$in": list(stale)}})
+    return upserted
 
 
 def _sha256(path: Path) -> str:

@@ -1,8 +1,40 @@
 from pathlib import Path
 
-from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, detect_project_type, scan_tree
+from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, detect_project_type, scan_tree, sync_assets
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+ASSET_DIR = "worklog/assets"
+
+
+def _make_assets(root):
+    (root / ASSET_DIR).mkdir(parents=True, exist_ok=True)
+    (root / ASSET_DIR / "diagram.png").write_bytes(b"\x89PNG fake")
+    (root / ASSET_DIR / "notes.pdf").write_bytes(b"%PDF fake")
+
+
+def test_sync_assets_indexes_files(db, tmp_path):
+    _make_assets(tmp_path)
+    result = sync_assets(db, "p1", tmp_path)
+    assert len(result) == 2
+    assert {a["name"] for a in result} == {"diagram.png", "notes.pdf"}
+    assert db.assets.count_documents({"projectId": "p1"}) == 2
+
+
+def test_sync_assets_is_idempotent(db, tmp_path):
+    _make_assets(tmp_path)
+    sync_assets(db, "p1", tmp_path)
+    sync_assets(db, "p1", tmp_path)
+    assert db.assets.count_documents({"projectId": "p1"}) == 2
+
+
+def test_sync_assets_removes_stale(db, tmp_path):
+    _make_assets(tmp_path)
+    sync_assets(db, "p1", tmp_path)
+    (tmp_path / ASSET_DIR / "diagram.png").unlink()
+    sync_assets(db, "p1", tmp_path)
+    names = {a["name"] for a in db.assets.find({"projectId": "p1"})}
+    assert names == {"notes.pdf"}
 
 
 def test_scan_tree_web_app_excludes_env_and_node_modules():
