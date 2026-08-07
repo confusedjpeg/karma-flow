@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import hashlib
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .errors import InvalidInputError
+from .models import CodeIndex
+
+EXCLUDED_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", "build", "dist", "out", "venv",
+    ".venv", ".env", ".next", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".idea", ".vscode", ".tox", ".cache", "target", ".ipynb_checkpoints",
+}
+MAX_FILES = 20_000
+MAX_READ_BYTES = 256 * 1024
+
+LANG_BY_EXT = {
+    ".py": "python", ".js": "javascript", ".ts": "typescript", ".tsx": "typescript",
+    ".jsx": "javascript", ".go": "go", ".rs": "rust", ".java": "java",
+    ".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp", ".cs": "csharp",
+    ".rb": "ruby", ".php": "php", ".swift": "swift", ".kt": "kotlin",
+    ".sql": "sql", ".html": "html", ".css": "css", ".scss": "scss",
+    ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".toml": "toml",
+    ".md": "markdown", ".ipynb": "jupyter", ".sh": "shell", ".zsh": "shell",
+    ".bash": "shell", ".vue": "vue", ".svelte": "svelte", ".dart": "dart",
+    ".ex": "elixir",
+}
+
+CONFIG_FILES = {
+    "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "requirements.txt",
+    "Pipfile", "pom.xml", "build.gradle", "composer.json", "Gemfile",
+    "Dockerfile", "docker-compose.yml", "Makefile", "tsconfig.json",
+    ".env.example", "setup.cfg", "manage.py", "vite.config.js", "vite.config.ts",
+    "next.config.js", "next.config.ts",
+}
+
+DOC_FILES = {
+    "README.md", "README.rst", "README", "readme.md", "readme.rst",
+    "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md",
+}
+DOC_DIRS = {"docs", "doc"}
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _read_small(path: Path) -> str:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    return data[:MAX_READ_BYTES].decode("utf-8", errors="replace")
+
+
+def scan_tree(root: Path) -> CodeIndex:
+    root = root.resolve()
+    if not root.is_dir():
+        raise InvalidInputError(f"Path is not a directory: {root}")
+    files: list[dict] = []
+    directories: list[dict] = []
+    config_files: list[dict] = []
+    docs: list[dict] = []
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS)
+        rel_dir = Path(dirpath).relative_to(root)
+        for d in dirnames:
+            directories.append({"path": (rel_dir / d).as_posix(), "depth": len(rel_dir.parts) + 1})
+        for name in sorted(filenames):
+            if seen >= MAX_FILES:
+                break
+            full = Path(dirpath, name)
+            rel = full.relative_to(root).as_posix()
+            if name.startswith(".env") and name not in CONFIG_FILES:
+                continue
+            if name in CONFIG_FILES:
+                config_files.append({"path": rel, "content": _read_small(full)})
+                continue
+            rel_parent = rel_dir.as_posix()
+            is_doc = name in DOC_FILES or (
+                rel_parent in DOC_DIRS and full.suffix.lower() in {".md", ".rst", ".txt"}
+            )
+            if is_doc:
+                docs.append({"path": rel, "excerpt": _read_small(full)[:2000]})
+                continue
+            try:
+                stat = full.stat()
+            except OSError:
+                continue
+            files.append({
+                "path": rel,
+                "language": LANG_BY_EXT.get(full.suffix.lower()),
+                "sizeBytes": stat.st_size,
+                "lastModified": datetime.fromtimestamp(stat.st_mtime, tz=UTC),
+                "sha256": _sha256(full),
+            })
+            seen += 1
+    return CodeIndex(
+        projectId="placeholder",
+        rootPath=str(root),
+        files=files,
+        directories=directories,
+        configFiles=config_files,
+        docs=docs,
+    )

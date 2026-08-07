@@ -36,6 +36,7 @@ norecursedirs = ["tests/fixtures", "fixtures"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
