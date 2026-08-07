@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-from pymongo.database import Database
+from pathlib import Path
 
-from .errors import NotFoundError
+from pymongo.database import Database
+from slugify import slugify
+
+from .errors import InvalidInputError, NotFoundError
 from .index import find_section, section_dict
-from .models import Worklog
+from .models import Project, Worklog, utcnow
+from .sync import detect_project_type, scan_tree, sync_assets
 
 
 def _iso(value) -> str | None:
@@ -103,3 +107,71 @@ async def read_worklog(
         ids += [part for part in subsection_path.split("/") if part]
     section = find_section(wl, ids)
     return section_dict(section)
+
+
+async def sync_project(
+    db: Database,
+    path: str,
+    project_id: str | None = None,
+    project_name: str | None = None,
+    project_type: str | None = None,
+) -> dict:
+    root = Path(path).resolve()
+    if not root.is_dir():
+        raise InvalidInputError(f"Path is not a directory: {path}")
+    slug = project_id or slugify(root.name)
+    existing = db.projects.find_one({"projectId": slug})
+    code_index = scan_tree(root)
+    ptype = project_type or detect_project_type(code_index.files, code_index.configFiles)
+    description = ""
+    for d in code_index.docs:
+        if "README" in d["path"].upper():
+            description = d["excerpt"].strip().split("\n")[0]
+            break
+    tech_stack = sorted({f["language"] for f in code_index.files if f["language"]})
+    now = utcnow()
+    if existing is None:
+        project = Project(
+            projectId=slug,
+            name=project_name or root.name,
+            rootPath=str(root),
+            projectType=ptype,
+            techStack=tech_stack,
+            description=description,
+            version=1,
+        )
+        db.projects.insert_one(project.model_dump())
+        action = "created"
+    else:
+        db.projects.update_one(
+            {"projectId": slug},
+            {
+                "$set": {
+                    "name": project_name or existing["name"],
+                    "rootPath": str(root),
+                    "projectType": ptype,
+                    "techStack": tech_stack,
+                    "description": description or existing.get("description", ""),
+                    "lastSyncedAt": now,
+                },
+                "$inc": {"version": 1},
+            },
+        )
+        action = "updated"
+    code_doc = code_index.model_dump()
+    code_doc["projectId"] = slug
+    db.code_index.replace_one({"projectId": slug}, code_doc, upsert=True)
+    assets = sync_assets(db, slug, root)
+    stats = {
+        "fileCount": len(code_index.files),
+        "assetCount": len(assets),
+        "worklogSectionCount": db.worklogs.count_documents({"projectId": slug}),
+    }
+    db.projects.update_one({"projectId": slug}, {"$set": {"stats": stats}})
+    return {
+        "projectId": slug,
+        "action": action,
+        "filesScanned": len(code_index.files),
+        "assetCount": len(assets),
+        "projectType": ptype,
+    }

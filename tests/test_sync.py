@@ -1,5 +1,7 @@
+import shutil
 from pathlib import Path
 
+from karma_flow import tools
 from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, detect_project_type, scan_tree, sync_assets
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -120,3 +122,37 @@ def test_detect_project_type_unknown():
     idx.files = []
     idx.configFiles = []
     assert detect_project_type(idx.files, idx.configFiles) is None
+
+
+async def test_sync_project_creates_project(db, tmp_path):
+    root = tmp_path / "web-app"
+    shutil.copytree(FIXTURES / "web-app", root)
+    result = await tools.sync_project(db, str(root))
+    assert result["projectId"] == "web-app"
+    assert result["action"] == "created"
+    assert result["filesScanned"] == 2
+    assert result["projectType"] == "web-app"
+    doc = db.projects.find_one({"projectId": "web-app"})
+    assert doc["version"] == 1
+    assert "python" not in doc["techStack"]
+    assert "javascript" in doc["techStack"]
+    assert db.code_index.count_documents({"projectId": "web-app"}) == 1
+
+
+async def test_sync_project_is_idempotent_and_bumps_version(db, tmp_path):
+    root = tmp_path / "cli-tool"
+    shutil.copytree(FIXTURES / "cli-tool", root)
+    await tools.sync_project(db, str(root))
+    second = await tools.sync_project(db, str(root))
+    assert second["action"] == "updated"
+    assert db.projects.find_one({"projectId": "cli-tool"})["version"] == 2
+    assert db.code_index.count_documents({"projectId": "cli-tool"}) == 1
+
+
+async def test_sync_project_rejects_bad_path(db):
+    try:
+        await tools.sync_project(db, "/does/not/exist")
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+        return
+    raise AssertionError("expected InvalidInputError")
