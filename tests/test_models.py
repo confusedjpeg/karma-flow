@@ -37,3 +37,14 @@ def test_error_types_carry_codes():
     assert e.code == "not_found"
     i = InvalidInputError("bad")
     assert i.code == "invalid_input"
+
+
+def test_code_index_accepts_dict_files():
+    from karma_flow.models import CodeIndex
+
+    idx = CodeIndex(projectId="p1", rootPath="/tmp/p1", files=[
+        {"path": "src/a.py", "language": "python", "sizeBytes": 1,
+         "lastModified": None, "sha256": "b" * 64},
+    ])
+    assert idx.files[0]["path"] == "src/a.py"
+    assert idx.files[0]["language"] == "python"

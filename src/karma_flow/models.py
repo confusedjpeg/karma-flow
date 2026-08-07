@@ -63,19 +63,11 @@ class Asset(BaseModel):
     importedAt: datetime = Field(default_factory=utcnow)
 
 
-class CodeFile(BaseModel):
-    path: str
-    language: str | None
-    sizeBytes: int
-    lastModified: datetime
-    sha256: str
-
-
 class CodeIndex(BaseModel):
     projectId: str
     rootPath: str
     builtAt: datetime = Field(default_factory=utcnow)
-    files: list[CodeFile] = Field(default_factory=list)
+    files: list[dict] = Field(default_factory=list)
     directories: list[dict] = Field(default_factory=list)
     configFiles: list[dict] = Field(default_factory=list)
     docs: list[dict] = Field(default_factory=list)
