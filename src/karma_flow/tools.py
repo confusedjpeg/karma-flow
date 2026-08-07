@@ -85,6 +85,21 @@ async def read_project_index(db: Database, project_id: str) -> dict:
     }
 
 
+async def update_worklog(
+    db: Database, project_id: str, action: str,
+    target: dict | None = None, payload: dict | None = None,
+) -> dict:
+    target = target or {}
+    payload = payload or {}
+    if action in ("append_section", "update_section", "delete_section"):
+        from .worklog import mutate_sections
+        return mutate_sections(db, project_id, action, target, payload)
+    if action in ("append_backlog", "update_backlog", "delete_backlog"):
+        from .worklog import mutate_backlog
+        return mutate_backlog(db, project_id, action, target, payload)
+    raise InvalidInputError(f"Unknown action: {action}")
+
+
 async def read_worklog(
     db: Database,
     project_id: str,
