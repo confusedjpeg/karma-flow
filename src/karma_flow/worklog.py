@@ -63,7 +63,12 @@ def mutate_sections(db: Database, project_id: str, action: str,
 
 def _next_entry_id(db: Database, project_id: str) -> str:
     last = db.backlogs.find_one({"projectId": project_id}, sort=[("entryId", -1)])
-    n = int(last["entryId"].rsplit("-", 1)[-1]) + 1 if last else 1
+    n = 1
+    if last:
+        try:
+            n = int(last["entryId"].rsplit("-", 1)[-1]) + 1
+        except ValueError:
+            n = 1
     return f"bl-{project_id}-{n:04d}"
 
 
@@ -72,25 +77,44 @@ def mutate_backlog(db: Database, project_id: str, action: str,
     if action == "append_backlog":
         from .models import BacklogEntry
 
-        entry = BacklogEntry(
-            entryId=_next_entry_id(db, project_id),
-            projectId=project_id,
-            type=payload["type"],
-            summary=payload["summary"],
-            details=payload.get("details", ""),
-            tags=payload.get("tags", []),
-            refs=payload.get("refs", []),
-        )
+        try:
+            entry = BacklogEntry(
+                entryId=_next_entry_id(db, project_id),
+                projectId=project_id,
+                type=payload["type"],
+                summary=payload["summary"],
+                details=payload.get("details", ""),
+                tags=payload.get("tags", []),
+                refs=payload.get("refs", []),
+            )
+        except (ValidationError, KeyError) as exc:
+            raise InvalidInputError(f"Invalid backlog payload: {exc}") from exc
         db.backlogs.insert_one(entry.model_dump())
         return {"ok": True, "entryId": entry.entryId}
-    entry_id = target["entryId"]
+    try:
+        entry_id = target["entryId"]
+    except KeyError as exc:
+        raise InvalidInputError("Missing entryId in target") from exc
     if action == "update_backlog":
-        update = {k: v for k, v in payload.items() if k not in ("entryId", "projectId")}
-        res = db.backlogs.update_one(
+        from .models import BacklogEntry
+
+        existing = db.backlogs.find_one({"projectId": project_id, "entryId": entry_id})
+        if existing is None:
+            raise NotFoundError(f"Backlog entry not found: {entry_id}")
+        merged = {**existing, **payload}
+        merged.pop("_id", None)
+        merged["projectId"] = project_id
+        merged["entryId"] = entry_id
+        try:
+            validated = BacklogEntry.model_validate(merged)
+        except ValidationError as exc:
+            raise InvalidInputError(f"Invalid backlog update: {exc}") from exc
+        update = validated.model_dump()
+        update.pop("entryId", None)
+        update.pop("projectId", None)
+        db.backlogs.update_one(
             {"projectId": project_id, "entryId": entry_id}, {"$set": update}
         )
-        if res.matched_count == 0:
-            raise NotFoundError(f"Backlog entry not found: {entry_id}")
         return {"ok": True}
     if action == "delete_backlog":
         res = db.backlogs.delete_one({"projectId": project_id, "entryId": entry_id})

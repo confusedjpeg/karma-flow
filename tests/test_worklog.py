@@ -128,3 +128,35 @@ async def test_delete_missing_backlog_raises_not_found(db):
         assert getattr(exc, "code", None) == "not_found"
         return
     raise AssertionError("expected NotFoundError")
+
+
+async def test_update_backlog_rejects_invalid_type(db):
+    await tools.update_worklog(db, "p1", "append_backlog", None, {"type": "note", "summary": "a"})
+    first = db.backlogs.find_one({"projectId": "p1"})
+    try:
+        await tools.update_worklog(db, "p1", "update_backlog",
+                                   {"entryId": first["entryId"]}, {"type": "epic"})
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+    else:
+        raise AssertionError("expected InvalidInputError")
+    assert db.backlogs.find_one({"entryId": first["entryId"]})["type"] == "note"
+
+
+async def test_append_backlog_missing_type_raises(db):
+    try:
+        await tools.update_worklog(db, "p1", "append_backlog", None, {"summary": "no type"})
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+    else:
+        raise AssertionError("expected InvalidInputError")
+    assert db.backlogs.count_documents({"projectId": "p1"}) == 0
+
+
+async def test_next_entry_id_survives_foreign_entries(db):
+    db.backlogs.insert_one({"projectId": "p1", "entryId": "weird-nonsense",
+                            "timestamp": None, "type": "note", "summary": "x"})
+    result = await tools.update_worklog(db, "p1", "append_backlog", None,
+                                        {"type": "note", "summary": "y"})
+    assert result["ok"]
+    assert result["entryId"] == "bl-p1-0001"
