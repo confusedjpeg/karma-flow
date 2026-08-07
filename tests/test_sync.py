@@ -156,3 +156,26 @@ async def test_sync_project_rejects_bad_path(db):
         assert getattr(exc, "code", None) == "invalid_input"
         return
     raise AssertionError("expected InvalidInputError")
+
+
+async def test_sync_project_slug_collision_does_not_merge(db, tmp_path):
+    root_a = tmp_path / "My Project"
+    root_a.mkdir()
+    (root_a / "a.py").write_text("x = 1")
+    root_b = tmp_path / "My Project!"
+    root_b.mkdir()
+    (root_b / "b.py").write_text("y = 2")
+    r1 = await tools.sync_project(db, str(root_a))
+    r2 = await tools.sync_project(db, str(root_b))
+    assert r1["projectId"] == "my-project"
+    assert r2["projectId"] == "my-project-2"
+    assert db.projects.count_documents({}) == 2
+
+
+async def test_sync_project_empty_slug_falls_back(db, tmp_path):
+    root = tmp_path / "---"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1")
+    result = await tools.sync_project(db, str(root))
+    assert result["projectId"]
+    assert db.projects.count_documents({}) == 1

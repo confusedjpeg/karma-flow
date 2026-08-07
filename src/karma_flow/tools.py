@@ -119,8 +119,14 @@ async def sync_project(
     root = Path(path).resolve()
     if not root.is_dir():
         raise InvalidInputError(f"Path is not a directory: {path}")
-    slug = project_id or slugify(root.name)
+    base = project_id or slugify(root.name) or "project"
+    slug = base
+    n = 2
     existing = db.projects.find_one({"projectId": slug})
+    while existing and Path(existing["rootPath"]).resolve() != root:
+        slug = f"{base}-{n}"
+        n += 1
+        existing = db.projects.find_one({"projectId": slug})
     code_index = scan_tree(root)
     ptype = project_type or detect_project_type(code_index.files, code_index.configFiles)
     description = ""
@@ -129,6 +135,15 @@ async def sync_project(
             description = d["excerpt"].strip().split("\n")[0]
             break
     tech_stack = sorted({f["language"] for f in code_index.files if f["language"]})
+    code_doc = code_index.model_dump()
+    code_doc["projectId"] = slug
+    db.code_index.replace_one({"projectId": slug}, code_doc, upsert=True)
+    assets = sync_assets(db, slug, root)
+    stats = {
+        "fileCount": len(code_index.files),
+        "assetCount": len(assets),
+        "worklogSectionCount": db.worklogs.count_documents({"projectId": slug}),
+    }
     now = utcnow()
     if existing is None:
         project = Project(
@@ -139,6 +154,8 @@ async def sync_project(
             techStack=tech_stack,
             description=description,
             version=1,
+            stats=stats,
+            lastSyncedAt=now,
         )
         db.projects.insert_one(project.model_dump())
         action = "created"
@@ -153,21 +170,12 @@ async def sync_project(
                     "techStack": tech_stack,
                     "description": description or existing.get("description", ""),
                     "lastSyncedAt": now,
+                    "stats": stats,
                 },
                 "$inc": {"version": 1},
             },
         )
         action = "updated"
-    code_doc = code_index.model_dump()
-    code_doc["projectId"] = slug
-    db.code_index.replace_one({"projectId": slug}, code_doc, upsert=True)
-    assets = sync_assets(db, slug, root)
-    stats = {
-        "fileCount": len(code_index.files),
-        "assetCount": len(assets),
-        "worklogSectionCount": db.worklogs.count_documents({"projectId": slug}),
-    }
-    db.projects.update_one({"projectId": slug}, {"$set": {"stats": stats}})
     return {
         "projectId": slug,
         "action": action,
