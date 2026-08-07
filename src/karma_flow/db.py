@@ -49,7 +49,10 @@ def ensure_indexes(db) -> None:
     db.assets.create_index([("projectId", 1)])
     db.code_index.create_index([("projectId", 1)], unique=True)
     for coll, fields in TEXT_INDEXES.items():
-        db[coll].create_index(fields, name="text_index")
+        kwargs = {"name": "text_index"}
+        if coll == "code_index":
+            kwargs["language_override"] = "textLang"
+        db[coll].create_index(fields, **kwargs)
 
 
 def bootstrap(db) -> None:
