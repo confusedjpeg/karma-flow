@@ -86,3 +86,45 @@ async def test_append_duplicate_section_rejected(db):
     else:
         raise AssertionError("expected InvalidInputError")
     assert len(db.worklogs.find_one({"projectId": "p1"})["sections"]) == 1
+
+
+async def test_append_backlog(db):
+    result = await tools.update_worklog(db, "p1", "append_backlog", None,
+                                        {"type": "session", "summary": "did a thing",
+                                         "tags": ["x"], "details": "details here"})
+    assert result["ok"]
+    entry = db.backlogs.find_one({"projectId": "p1"})
+    assert entry["summary"] == "did a thing"
+    assert entry["tags"] == ["x"]
+
+
+async def test_backlog_entry_ids_increment(db):
+    await tools.update_worklog(db, "p1", "append_backlog", None, {"type": "note", "summary": "a"})
+    await tools.update_worklog(db, "p1", "append_backlog", None, {"type": "note", "summary": "b"})
+    ids = [e["entryId"] for e in db.backlogs.find({"projectId": "p1"}).sort("entryId", 1)]
+    assert ids == ["bl-p1-0001", "bl-p1-0002"]
+
+
+async def test_update_backlog(db):
+    await tools.update_worklog(db, "p1", "append_backlog", None, {"type": "note", "summary": "a"})
+    first = db.backlogs.find_one({"projectId": "p1"})
+    result = await tools.update_worklog(db, "p1", "update_backlog",
+                                        {"entryId": first["entryId"]}, {"summary": "renamed"})
+    assert result["ok"]
+    assert db.backlogs.find_one({"entryId": first["entryId"]})["summary"] == "renamed"
+
+
+async def test_delete_backlog(db):
+    await tools.update_worklog(db, "p1", "append_backlog", None, {"type": "note", "summary": "a"})
+    first = db.backlogs.find_one({"projectId": "p1"})
+    await tools.update_worklog(db, "p1", "delete_backlog", {"entryId": first["entryId"]}, None)
+    assert db.backlogs.count_documents({"projectId": "p1"}) == 0
+
+
+async def test_delete_missing_backlog_raises_not_found(db):
+    try:
+        await tools.update_worklog(db, "p1", "delete_backlog", {"entryId": "nope"}, None)
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "not_found"
+        return
+    raise AssertionError("expected NotFoundError")

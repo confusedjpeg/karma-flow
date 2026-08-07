@@ -3,7 +3,7 @@ from __future__ import annotations
 from pydantic import ValidationError
 from pymongo.database import Database
 
-from .errors import InvalidInputError
+from .errors import InvalidInputError, NotFoundError
 from .index import find_section, remove_section
 from .models import Worklog, WorklogSection, utcnow
 
@@ -59,3 +59,42 @@ def mutate_sections(db: Database, project_id: str, action: str,
         raise InvalidInputError(f"Unknown section action: {action}")
     save_worklog(db, wl)
     return {"ok": True, "updatedAt": wl.updatedAt.isoformat()}
+
+
+def _next_entry_id(db: Database, project_id: str) -> str:
+    last = db.backlogs.find_one({"projectId": project_id}, sort=[("entryId", -1)])
+    n = int(last["entryId"].rsplit("-", 1)[-1]) + 1 if last else 1
+    return f"bl-{project_id}-{n:04d}"
+
+
+def mutate_backlog(db: Database, project_id: str, action: str,
+                   target: dict, payload: dict) -> dict:
+    if action == "append_backlog":
+        from .models import BacklogEntry
+
+        entry = BacklogEntry(
+            entryId=_next_entry_id(db, project_id),
+            projectId=project_id,
+            type=payload["type"],
+            summary=payload["summary"],
+            details=payload.get("details", ""),
+            tags=payload.get("tags", []),
+            refs=payload.get("refs", []),
+        )
+        db.backlogs.insert_one(entry.model_dump())
+        return {"ok": True, "entryId": entry.entryId}
+    entry_id = target["entryId"]
+    if action == "update_backlog":
+        update = {k: v for k, v in payload.items() if k not in ("entryId", "projectId")}
+        res = db.backlogs.update_one(
+            {"projectId": project_id, "entryId": entry_id}, {"$set": update}
+        )
+        if res.matched_count == 0:
+            raise NotFoundError(f"Backlog entry not found: {entry_id}")
+        return {"ok": True}
+    if action == "delete_backlog":
+        res = db.backlogs.delete_one({"projectId": project_id, "entryId": entry_id})
+        if res.deleted_count == 0:
+            raise NotFoundError(f"Backlog entry not found: {entry_id}")
+        return {"ok": True}
+    raise InvalidInputError(f"Unknown backlog action: {action}")
