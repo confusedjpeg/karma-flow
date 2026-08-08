@@ -4,10 +4,12 @@ import re
 
 from pymongo.database import Database
 
+from .errors import InvalidInputError
 from .index import flatten_sections
 from .models import Worklog
 
 TOKEN_RE = re.compile(r"[a-z0-9_]+")
+VALID_INDEXES = {"all", "worklog", "code", "backlog", "assets"}
 
 
 def tokenize(query: str) -> list[str]:
@@ -58,8 +60,15 @@ async def search(db: Database, query: str, scope: dict | None = None,
     scope = scope or {}
     project_filter = scope.get("projectId")
     index = scope.get("index", "all")
+    if index not in VALID_INDEXES:
+        raise InvalidInputError(f"Unknown search index: {index}")
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        raise InvalidInputError(f"limit must be a positive integer, got {limit!r}") from None
+    limit = max(1, min(limit, 200))
     text_query = " ".join(tokens)
-    results: list[dict] = []
+    groups: list[list[dict]] = []
 
     def base_filter() -> dict:
         flt: dict = {"$text": {"$search": text_query}}
@@ -68,6 +77,7 @@ async def search(db: Database, query: str, scope: dict | None = None,
         return flt
 
     if index in ("all", "worklog"):
+        hits = []
         for doc in db.worklogs.find(base_filter(), {"score": {"$meta": "textScore"}}).sort(
             [("score", {"$meta": "textScore"})]
         ):
@@ -75,7 +85,7 @@ async def search(db: Database, query: str, scope: dict | None = None,
             section, loc = _best_section(wl, tokens)
             if section is None:
                 continue
-            results.append({
+            hits.append({
                 "projectId": doc["projectId"],
                 "projectName": _project_name(db, doc["projectId"]),
                 "index": "worklog",
@@ -83,11 +93,13 @@ async def search(db: Database, query: str, scope: dict | None = None,
                 "snippet": _snippet(section.content, tokens),
                 "score": doc.get("score", 0),
             })
+        groups.append(hits)
     if index in ("all", "code"):
+        hits = []
         for doc in db.code_index.find(base_filter(), {"score": {"$meta": "textScore"}}).sort(
             [("score", {"$meta": "textScore"})]
         ):
-            results.append({
+            hits.append({
                 "projectId": doc["projectId"],
                 "projectName": _project_name(db, doc["projectId"]),
                 "index": "code",
@@ -95,11 +107,13 @@ async def search(db: Database, query: str, scope: dict | None = None,
                 "snippet": _code_snippet(doc, tokens),
                 "score": doc.get("score", 0),
             })
+        groups.append(hits)
     if index in ("all", "backlog"):
+        hits = []
         for doc in db.backlogs.find(base_filter(), {"score": {"$meta": "textScore"}}).sort(
             [("score", {"$meta": "textScore"})]
         ):
-            results.append({
+            hits.append({
                 "projectId": doc["projectId"],
                 "projectName": _project_name(db, doc["projectId"]),
                 "index": "backlog",
@@ -107,11 +121,13 @@ async def search(db: Database, query: str, scope: dict | None = None,
                 "snippet": _snippet(doc.get("summary", "") + " " + doc.get("details", ""), tokens),
                 "score": doc.get("score", 0),
             })
+        groups.append(hits)
     if index in ("all", "assets"):
+        hits = []
         for doc in db.assets.find(base_filter(), {"score": {"$meta": "textScore"}}).sort(
             [("score", {"$meta": "textScore"})]
         ):
-            results.append({
+            hits.append({
                 "projectId": doc["projectId"],
                 "projectName": _project_name(db, doc["projectId"]),
                 "index": "assets",
@@ -119,5 +135,15 @@ async def search(db: Database, query: str, scope: dict | None = None,
                 "snippet": doc.get("name", ""),
                 "score": doc.get("score", 0),
             })
+        groups.append(hits)
+
+    results: list[dict] = []
+    for hits in groups:
+        if not hits:
+            continue
+        best = hits[0]["score"]
+        for hit in hits[:limit]:
+            hit["score"] = hit["score"] / best if best else 0.0
+            results.append(hit)
     results.sort(key=lambda r: r["score"], reverse=True)
     return {"results": results[:limit]}
