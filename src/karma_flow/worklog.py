@@ -36,25 +36,27 @@ def mutate_sections(db: Database, project_id: str, action: str,
         except (ValidationError, KeyError) as exc:
             raise InvalidInputError(f"Invalid section payload: {exc}") from exc
         wl.sections.append(section)
-    elif action == "update_section":
-        ids = [target["sectionId"]]
-        if target.get("subsectionPath"):
-            ids += [p for p in target["subsectionPath"].split("/") if p]
-        section = find_section(wl, ids)
+    elif action in ("update_section", "delete_section"):
         try:
-            if "heading" in payload:
-                section.heading = payload["heading"]
-            if "content" in payload:
-                section.content = payload["content"]
-            if "contentType" in payload:
-                section.contentType = payload["contentType"]
-        except ValidationError as exc:
-            raise InvalidInputError(f"Invalid section update: {exc}") from exc
-    elif action == "delete_section":
-        ids = [target["sectionId"]]
+            section_id = target["sectionId"]
+        except KeyError as exc:
+            raise InvalidInputError("Missing target.sectionId") from exc
+        ids = [section_id]
         if target.get("subsectionPath"):
             ids += [p for p in target["subsectionPath"].split("/") if p]
-        remove_section(wl, ids)
+        if action == "update_section":
+            section = find_section(wl, ids)
+            try:
+                if "heading" in payload:
+                    section.heading = payload["heading"]
+                if "content" in payload:
+                    section.content = payload["content"]
+                if "contentType" in payload:
+                    section.contentType = payload["contentType"]
+            except ValidationError as exc:
+                raise InvalidInputError(f"Invalid section update: {exc}") from exc
+        else:
+            remove_section(wl, ids)
     else:
         raise InvalidInputError(f"Unknown section action: {action}")
     save_worklog(db, wl)

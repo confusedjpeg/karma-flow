@@ -83,6 +83,19 @@ async def test_update_worklog_unknown_project_raises_not_found(db):
     assert db.worklogs.count_documents({"projectId": "ghost"}) == 0
 
 
+async def test_update_section_missing_target_raises(db):
+    from karma_flow.models import Project
+
+    db.projects.insert_one(Project(projectId="p1", name="P1", rootPath="/tmp/p1").model_dump())
+    db.worklogs.insert_one(Worklog(projectId="p1").model_dump())
+    try:
+        await tools.update_worklog(db, "p1", "update_section", {}, {"content": "x"})
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "invalid_input"
+    else:
+        raise AssertionError("expected InvalidInputError")
+
+
 async def test_update_section_rejects_invalid_content_type(db):
     _seed_wl(db)
     try:
