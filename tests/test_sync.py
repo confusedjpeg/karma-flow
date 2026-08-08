@@ -2,6 +2,7 @@ import shutil
 from pathlib import Path
 
 from karma_flow import tools
+from karma_flow.models import Worklog
 from karma_flow.sync import MAX_FILES, MAX_READ_BYTES, detect_project_type, scan_tree, sync_assets
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -179,3 +180,44 @@ async def test_sync_project_empty_slug_falls_back(db, tmp_path):
     result = await tools.sync_project(db, str(root))
     assert result["projectId"]
     assert db.projects.count_documents({}) == 1
+
+
+async def test_delete_project_removes_all_data(db, tmp_path):
+    root = tmp_path / "web-app"
+    shutil.copytree(FIXTURES / "web-app", root)
+    await tools.sync_project(db, str(root))
+    db.worklogs.insert_one(Worklog(projectId="web-app").model_dump())
+    result = await tools.delete_project(db, "web-app")
+    assert result["ok"]
+    assert result["removed"]["projects"] == 1
+    assert result["removed"]["worklogs"] == 1
+    for coll in ("projects", "worklogs", "assets", "code_index", "backlogs"):
+        assert db[coll].count_documents({"projectId": "web-app"}) == 0
+
+
+async def test_delete_project_unknown_raises_not_found(db):
+    try:
+        await tools.delete_project(db, "nope")
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "not_found"
+        return
+    raise AssertionError("expected NotFoundError")
+
+
+async def test_delete_project_does_not_touch_source_on_disk(db, tmp_path):
+    root = tmp_path / "web-app"
+    shutil.copytree(FIXTURES / "web-app", root)
+    await tools.sync_project(db, str(root))
+    await tools.delete_project(db, "web-app")
+    assert (root / "src" / "index.js").exists()
+
+
+async def test_delete_project_with_assets_on_disk(db, tmp_path):
+    root = tmp_path / "web-app"
+    shutil.copytree(FIXTURES / "web-app", root)
+    (root / "worklog" / "assets").mkdir(parents=True)
+    (root / "worklog" / "assets" / "diagram.png").write_bytes(b"x")
+    await tools.sync_project(db, str(root))
+    assert (root / "worklog" / "assets" / "diagram.png").exists()
+    await tools.delete_project(db, "web-app", also_delete_assets_on_disk=True)
+    assert not (root / "worklog" / "assets").exists()

@@ -85,6 +85,24 @@ async def read_project_index(db: Database, project_id: str) -> dict:
     }
 
 
+async def delete_project(
+    db: Database, project_id: str, also_delete_assets_on_disk: bool = False
+) -> dict:
+    project = db.projects.find_one({"projectId": project_id})
+    if project is None:
+        raise NotFoundError(f"Project not found: {project_id}")
+    if also_delete_assets_on_disk:
+        import shutil
+        from pathlib import Path
+
+        shutil.rmtree(Path(project["rootPath"]) / "worklog" / "assets", ignore_errors=True)
+    removed = {
+        coll: db[coll].delete_many({"projectId": project_id}).deleted_count
+        for coll in ("projects", "worklogs", "backlogs", "assets", "code_index")
+    }
+    return {"ok": True, "removed": removed}
+
+
 async def update_worklog(
     db: Database, project_id: str, action: str,
     target: dict | None = None, payload: dict | None = None,
