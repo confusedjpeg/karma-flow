@@ -216,3 +216,10 @@ async def sync_project(
         "assetCount": len(assets),
         "projectType": ptype,
     }
+
+
+async def search(db: Database, query: str, scope: dict | None = None,
+                 limit: int = 20) -> dict:
+    from .search import search as _search
+
+    return await _search(db, query, scope, limit)
