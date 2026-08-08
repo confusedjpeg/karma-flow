@@ -179,6 +179,16 @@ async def test_sync_project_empty_dir_produces_code_index(db, tmp_path):
     assert db.code_index.count_documents({"projectId": result["projectId"]}) == 1
 
 
+async def test_sync_project_reports_truncation(db, tmp_path, monkeypatch):
+    import karma_flow.sync as sync_mod
+
+    monkeypatch.setattr(sync_mod, "MAX_FILES", 5)
+    for i in range(10):
+        (tmp_path / f"f{i:02d}.txt").write_text("x")
+    result = await tools.sync_project(db, str(tmp_path))
+    assert result["truncated"] is True
+
+
 async def test_sync_project_empty_slug_falls_back(db, tmp_path):
     root = tmp_path / "---"
     root.mkdir()

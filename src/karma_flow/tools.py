@@ -216,6 +216,7 @@ async def sync_project(
         "filesScanned": len(code_index.files),
         "assetCount": len(assets),
         "projectType": ptype,
+        "truncated": code_index.truncated,
     }
 
 
