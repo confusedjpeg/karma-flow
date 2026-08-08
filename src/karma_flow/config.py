@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from pymongo.uri_parser import parse_uri
 
@@ -9,6 +9,15 @@ DEFAULT_MONGODB_URI = "mongodb://localhost:27017/karma-flow"
 DEFAULT_DATABASE = "karma-flow"
 ENV_MONGODB_URI = "KARMA_FLOW_MONGODB_URI"
 SUPPORTED_SCHEMES = {"mongodb", "mongodb+srv"}
+
+
+def _redact_uri(uri: str) -> str:
+    parsed = urlparse(uri)
+    if "@" not in parsed.netloc:
+        return uri
+    _, _, host = parsed.netloc.rpartition("@")
+    redacted_netloc = f"{host}" if not parsed.username else f"user:*****@{host}"
+    return urlunparse(parsed._replace(netloc=redacted_netloc))
 
 
 class Config:
@@ -21,7 +30,7 @@ class Config:
     def _validate(uri: str) -> str:
         parsed = urlparse(uri)
         if parsed.scheme not in SUPPORTED_SCHEMES or not parsed.hostname:
-            raise ValueError(f"Invalid MongoDB URI scheme/host: {uri!r}")
+            raise ValueError(f"Invalid MongoDB URI scheme/host: {_redact_uri(uri)!r}")
         try:
             if parsed.scheme == "mongodb+srv":
                 # pymongo's parse_uri performs a blocking DNS SRV lookup for
@@ -32,7 +41,7 @@ class Config:
             else:
                 parse_uri(uri, validate=False)
         except Exception as exc:
-            raise ValueError(f"Invalid MongoDB URI: {uri!r}: {exc}") from exc
+            raise ValueError(f"Invalid MongoDB URI: {_redact_uri(uri)!r}: {exc}") from exc
         return uri
 
     @staticmethod

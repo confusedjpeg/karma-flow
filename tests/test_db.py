@@ -1,6 +1,7 @@
 import pytest
 
-from karma_flow.db import _redact_uri, bootstrap, connect
+from karma_flow.config import _redact_uri
+from karma_flow.db import bootstrap, connect
 
 
 def test_ensure_indexes_creates_unique_and_text(db):

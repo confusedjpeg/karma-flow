@@ -45,6 +45,16 @@ def test_malformed_uri_raises_value_error():
         Config("mongodb://user:p%wssword@host/db")
 
 
+def test_invalid_uri_error_redacts_credentials():
+    try:
+        Config("mongodb://user:p%wssword@host:27017/db/")
+    except ValueError as exc:
+        assert "*****" in str(exc)
+        assert "p%wssword" not in str(exc)
+        return
+    raise AssertionError("expected ValueError")
+
+
 def test_srv_uri_does_not_resolve_dns(monkeypatch):
     def fail_dns(*args, **kwargs):
         raise AssertionError("Config construction must not perform DNS resolution")

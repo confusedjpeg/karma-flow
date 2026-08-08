@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from urllib.parse import urlparse, urlunparse
-
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
-from .config import Config
+from .config import Config, _redact_uri
 
 TEXT_INDEXES = {
     "worklogs": [("title", "text"), ("sections.heading", "text"), ("sections.content", "text")],
@@ -17,15 +15,6 @@ TEXT_INDEXES = {
         ("docs.excerpt", "text"),
     ],
 }
-
-
-def _redact_uri(uri: str) -> str:
-    parsed = urlparse(uri)
-    if "@" not in parsed.netloc:
-        return uri
-    _, _, host = parsed.netloc.rpartition("@")
-    redacted_netloc = f"{host}" if not parsed.username else f"user:*****@{host}"
-    return urlunparse(parsed._replace(netloc=redacted_netloc))
 
 
 def connect(config: Config) -> MongoClient:
