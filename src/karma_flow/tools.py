@@ -93,7 +93,6 @@ async def delete_project(
         raise NotFoundError(f"Project not found: {project_id}")
     if also_delete_assets_on_disk:
         import shutil
-        from pathlib import Path
 
         shutil.rmtree(Path(project["rootPath"]) / "worklog" / "assets", ignore_errors=True)
     removed = {
