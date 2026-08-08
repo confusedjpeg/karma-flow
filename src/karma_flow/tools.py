@@ -108,6 +108,8 @@ async def update_worklog(
 ) -> dict:
     target = target or {}
     payload = payload or {}
+    if db.projects.find_one({"projectId": project_id}) is None:
+        raise NotFoundError(f"Project not found: {project_id}")
     if action in ("append_section", "update_section", "delete_section"):
         from .worklog import mutate_sections
         return mutate_sections(db, project_id, action, target, payload)
