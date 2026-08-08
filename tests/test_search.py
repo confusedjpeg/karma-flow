@@ -83,3 +83,13 @@ async def test_search_limit(db):
     _seed(db)
     result = await tools.search(db, "jwt", limit=1)
     assert len(result["results"]) <= 1
+
+
+async def test_search_case_insensitive(db):
+    pid = "p1"
+    db.projects.insert_one(Project(projectId=pid, name="P1", rootPath="/tmp/p1").model_dump())
+    db.worklogs.insert_one(Worklog(projectId=pid, sections=[
+        WorklogSection(sectionId="setup", heading="Setup", content="Install the Widget SDK now."),
+    ]).model_dump())
+    result = await tools.search(db, "widget sdk")
+    assert result["results"]

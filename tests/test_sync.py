@@ -173,6 +173,12 @@ async def test_sync_project_slug_collision_does_not_merge(db, tmp_path):
     assert db.projects.count_documents({}) == 2
 
 
+async def test_sync_project_empty_dir_produces_code_index(db, tmp_path):
+    result = await tools.sync_project(db, str(tmp_path))
+    assert result["filesScanned"] == 0
+    assert db.code_index.count_documents({"projectId": result["projectId"]}) == 1
+
+
 async def test_sync_project_empty_slug_falls_back(db, tmp_path):
     root = tmp_path / "---"
     root.mkdir()
